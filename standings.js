@@ -1,5 +1,9 @@
 // Standings and end-of-season settle-up math, shared by the Season Standings
 // page and the Odds Board so they can never disagree about who owes what.
+//
+// Pages load this as standings.js?v=N. Bump N in index.html and season.html
+// whenever this file changes - otherwise browsers holding the old copy run
+// new pages against old code.
 
 const DOLLARS_OWED_PER_LOSS = 10;
 
