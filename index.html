@@ -144,6 +144,19 @@
     50% { opacity: 0.3; }
   }
   .empty { padding: 40px; text-align: center; color: var(--muted); }
+  .settle-banner { display: block; background: var(--live-bg); color: var(--live-text); border-radius: 8px; padding: 10px 12px; margin-bottom: 14px; font-size: 0.88rem; text-decoration: none; }
+  .settle-banner:hover { text-decoration: underline; }
+  .settle-panel { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 16px; }
+  .settle-lead { margin: 0 0 4px; }
+  .settle-heading { font-size: 0.9rem; font-weight: 600; color: var(--muted); margin: 16px 0 6px; }
+  .settle-list { list-style: none; margin: 0; padding: 0; }
+  .settle-list li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 0.9rem; }
+  .settle-list li:last-child { border-bottom: none; }
+  .settle-amt { font-weight: 600; font-variant-numeric: tabular-nums; }
+  .settle-amt.win { color: var(--final-text); }
+  .settle-amt.owes { color: var(--live-text); }
+  .settle-done { color: var(--final-text); margin: 16px 0 0; }
+  .settle-links { margin: 16px 0 0; font-size: 0.85rem; }
   nav { margin-bottom: 16px; font-size: 0.85rem; }
   nav a { color: var(--accent); text-decoration: none; margin-right: 12px; }
   nav a:hover { text-decoration: underline; }
@@ -248,6 +261,7 @@
   <div class="status" id="status">Loading…</div>
   <div id="tableWrap"></div>
 
+<script src="standings.js"></script>
 <script>
   const navToggle = document.getElementById("navToggle");
   const navLinks = document.getElementById("navLinks");
@@ -278,7 +292,14 @@
   // regular season). The pool API refuses picks for these too. To open a
   // new season, remove the sport's entry here and in ncaaf-pool-api.
   const SEASON_OVER = {
-    ncaaf: { year: 2026, finalWeek: "2026-wk13" }
+    ncaaf: {
+      year: 2026,
+      finalWeek: "2026-wk13",
+      // Top finishers' share of the pot: 1st, 2nd, 3rd.
+      payoutShares: [0.5, 0.3, 0.2],
+      // member_ids who've paid what they owe - add names here as money comes in.
+      paid: ["chris-adams", "brian-owens", "ben-weber"]
+    }
   };
 
   // ?sport= in the URL wins and is remembered for next time; absent that,
@@ -532,20 +553,78 @@
     }
   }
 
+  const API_BASE = "https://falbr3r26g.execute-api.us-east-1.amazonaws.com";
+  const leagueLabelOf = s => s === "nfl" ? "NFL" : "NCAAF";
+
+  // A finished season's settle-up (see standings.js), or null if it has no
+  // payouts configured or the picks can't be loaded.
+  async function loadSettleUp(endedSport) {
+    const cfg = SEASON_OVER[endedSport];
+    if (!cfg?.payoutShares) return null;
+    try {
+      const [picksRes, membersRes] = await Promise.all([
+        fetch(`${API_BASE}/picks?sport=${endedSport}`, { cache: "no-store" }),
+        fetch(`${API_BASE}/members?sport=${endedSport}`, { cache: "no-store" })
+      ]);
+      if (!picksRes.ok || !membersRes.ok) return null;
+      const picks = ((await picksRes.json()).picks || []).filter(p => p.week <= cfg.finalWeek);
+      const nameById = new Map(((await membersRes.json()).members || []).map(m => [m.member_id, m.name]));
+      return settleUp(buildLeaderboard(picks, nameById), cfg);
+    } catch {
+      return null;
+    }
+  }
+
+  const peopleCount = n => `${n} ${n === 1 ? "person" : "people"}`;
+
+  // On a running sport's board: a one-line nudge for each finished season
+  // that still has money outstanding. Disappears once everyone's paid.
+  async function showSettleBanners() {
+    for (const endedSport of Object.keys(SEASON_OVER)) {
+      const s = await loadSettleUp(endedSport);
+      if (!s || s.outstanding <= 0) continue;
+      const banner = document.createElement("a");
+      banner.className = "settle-banner";
+      banner.href = `season.html?sport=${endedSport}`;
+      banner.innerHTML = `&#128176; ${SEASON_OVER[endedSport].year} ${leagueLabelOf(endedSport)} season: <strong>$${s.outstanding}</strong> still owed by ${peopleCount(s.unpaid.length)}. See who &rarr;`;
+      document.getElementById("status").before(banner);
+    }
+  }
+
   if (seasonOver) {
-    // Season's done - no odds to show or refresh, just point at the results.
+    // Season's done - no odds to show or refresh, just the results and who
+    // still has to settle up.
     document.title = `${LEAGUE_LABEL} Pool`;
     document.getElementById("pageTitle").textContent = `${LEAGUE_LABEL} Odds`;
     document.querySelector(".subtitle").style.display = "none";
     document.getElementById("status").textContent = "";
-    document.getElementById("tableWrap").innerHTML = `
+    const wrap = document.getElementById("tableWrap");
+    const links = `<a href="season.html?sport=${sport}">Final standings</a> &middot; <a href="recap.html?sport=${sport}">Final recap</a>`;
+    wrap.innerHTML = `
       <div class="empty">
-        The ${seasonOver.year} ${LEAGUE_LABEL} pool season is over &mdash; thanks for playing!<br><br>
-        <a href="season.html?sport=${sport}">Final standings</a> &middot; <a href="recap.html?sport=${sport}">Final recap</a>
+        The ${seasonOver.year} ${LEAGUE_LABEL} pool season is over &mdash; thanks for playing!<br><br>${links}
       </div>`;
+    loadSettleUp(sport).then(s => {
+      if (!s) return;
+      const winners = s.rows.filter(r => r.place != null)
+        .map(r => `<li>${placeMedal(r.place)} ${r.name} <span class="settle-amt win">wins $${r.winnings}</span></li>`).join("");
+      const owing = s.unpaid.length
+        ? `<h2 class="settle-heading">Still owed &middot; $${s.outstanding}</h2>
+           <ul class="settle-list">${s.unpaid.map(r => `<li>${r.name} <span class="settle-amt owes">$${r.owes}</span></li>`).join("")}</ul>`
+        : `<p class="settle-done">Everyone's paid up. &#10003;</p>`;
+      wrap.innerHTML = `
+        <div class="settle-panel">
+          <p class="settle-lead">The ${seasonOver.year} ${LEAGUE_LABEL} pool season is over &mdash; thanks for playing!</p>
+          <h2 class="settle-heading">Winners</h2>
+          <ul class="settle-list">${winners}</ul>
+          ${owing}
+          <p class="settle-links">${links}</p>
+        </div>`;
+    });
   } else {
     load();
     setInterval(load, REFRESH_MS);
+    showSettleBanners();
   }
 </script>
 </body>
