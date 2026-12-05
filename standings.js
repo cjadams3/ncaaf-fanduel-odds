@@ -55,6 +55,14 @@ function settleUp(leaderboard, season) {
   };
 }
 
+// Venmo link that opens a payment to payTo with the amount and note filled
+// in (on a phone it opens the Venmo app). null if no Venmo is configured.
+function venmoPayUrl(payTo, amount, note) {
+  if (!payTo?.venmo) return null;
+  const params = new URLSearchParams({ txn: "pay", amount: String(amount), note });
+  return `https://venmo.com/${encodeURIComponent(payTo.venmo)}?${params}`;
+}
+
 function placeLabel(place) {
   return ["1st", "2nd", "3rd"][place - 1] || `${place}th`;
 }

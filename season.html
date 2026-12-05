@@ -94,6 +94,8 @@
   .settle-bar { height: 6px; border-radius: 3px; background: var(--loss-bg); overflow: hidden; margin-bottom: 10px; }
   .settle-bar div { height: 100%; background: var(--win-text); }
   .settle-note { font-size: 0.8rem; color: var(--muted); margin-bottom: 12px; }
+  .settle-note a, .pay-link { color: var(--accent); }
+  .pay-link { font-size: 0.8rem; font-weight: 600; margin-left: 6px; white-space: nowrap; }
   .hidden-pick { color: var(--muted); font-style: italic; }
   .nav-toggle {
     display: none;
@@ -234,7 +236,9 @@
       // Top finishers' share of the pot: 1st, 2nd, 3rd.
       payoutShares: [0.5, 0.3, 0.2],
       // member_ids who've paid what they owe - add names here as money comes in.
-      paid: ["chris-adams", "brian-owens", "ben-weber"]
+      paid: ["chris-adams", "brian-owens", "ben-weber"],
+      // Where to send money - shown as Venmo pay links with the amount filled in.
+      payTo: { name: "Chris Adams", venmo: "ChrisAdams90" }
     }
   };
 
@@ -389,10 +393,15 @@
     const payment = r => {
       if (r.place != null) return `<span class="pill gold">${placeLabel(r.place)} &middot; wins $${r.winnings}</span>`;
       if (r.owes === 0) return `<span class="pill paid">Owes nothing</span>`;
-      return r.paid
-        ? `<span class="pill paid">&#10003; Paid $${r.owes}</span>`
-        : `<span class="pill owes">Owes $${r.owes}</span>`;
+      if (r.paid) return `<span class="pill paid">&#10003; Paid $${r.owes}</span>`;
+      const payUrl = venmoPayUrl(seasonOver.payTo, r.owes, `${seasonOver.year} ${LEAGUE_LABEL} pool - ${r.name}`);
+      return `<span class="pill owes">Owes $${r.owes}</span>` +
+        (payUrl ? ` <a class="pay-link" href="${payUrl}" target="_blank" rel="noopener">Pay</a>` : "");
     };
+    const venmo = seasonOver.payTo?.venmo;
+    const payNote = venmo
+      ? `<div class="settle-note">Pay ${seasonOver.payTo.name} on Venmo: <a href="https://venmo.com/u/${encodeURIComponent(venmo)}" target="_blank" rel="noopener">@${venmo}</a>. The Pay links fill in your amount.</div>`
+      : "";
     return `
       <h2>Final Standings</h2>
       <div class="settle-cards">
@@ -402,6 +411,7 @@
       </div>
       <div class="settle-bar" title="${pct}% collected"><div style="width:${pct}%"></div></div>
       <div class="settle-note">$${DOLLARS_OWED_PER_LOSS} per loss goes into a $${s.pot} pot. The top ${seasonOver.payoutShares.length} split it ${seasonOver.payoutShares.map(x => Math.round(x * 100)).join("/")} and pay nothing in, so their winnings are their share minus what they'd have owed.</div>
+      ${payNote}
       <div class="table-scroll">
         <table>
           <thead>

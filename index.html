@@ -157,6 +157,12 @@
   .settle-amt.owes { color: var(--live-text); }
   .settle-done { color: var(--final-text); margin: 16px 0 0; }
   .settle-links { margin: 16px 0 0; font-size: 0.85rem; }
+  .settle-list li { align-items: center; }
+  .settle-right { display: flex; align-items: center; gap: 10px; }
+  .settle-pay-how { font-size: 0.85rem; color: var(--muted); margin: 0 0 6px; }
+  .settle-pay-how a { color: var(--accent); }
+  .pay-btn { font-size: 0.78rem; font-weight: 600; color: #fff; background: #008cff; border-radius: 999px; padding: 4px 10px; text-decoration: none; white-space: nowrap; }
+  .pay-btn:hover { background: #0074d4; }
   nav { margin-bottom: 16px; font-size: 0.85rem; }
   nav a { color: var(--accent); text-decoration: none; margin-right: 12px; }
   nav a:hover { text-decoration: underline; }
@@ -298,7 +304,9 @@
       // Top finishers' share of the pot: 1st, 2nd, 3rd.
       payoutShares: [0.5, 0.3, 0.2],
       // member_ids who've paid what they owe - add names here as money comes in.
-      paid: ["chris-adams", "brian-owens", "ben-weber"]
+      paid: ["chris-adams", "brian-owens", "ben-weber"],
+      // Where to send money - shown as Venmo pay links with the amount filled in.
+      payTo: { name: "Chris Adams", venmo: "ChrisAdams90" }
     }
   };
 
@@ -608,9 +616,19 @@
       if (!s) return;
       const winners = s.rows.filter(r => r.place != null)
         .map(r => `<li>${placeMedal(r.place)} ${r.name} <span class="settle-amt win">wins $${r.winnings}</span></li>`).join("");
+      const payTo = seasonOver.payTo;
+      const owedRow = r => {
+        const payUrl = venmoPayUrl(payTo, r.owes, `${seasonOver.year} ${LEAGUE_LABEL} pool - ${r.name}`);
+        const pay = payUrl ? `<a class="pay-btn" href="${payUrl}" target="_blank" rel="noopener">Pay on Venmo</a>` : "";
+        return `<li><span>${r.name}</span><span class="settle-right"><span class="settle-amt owes">$${r.owes}</span>${pay}</span></li>`;
+      };
+      const payHow = payTo?.venmo
+        ? `<p class="settle-pay-how">Pay ${payTo.name} on Venmo: <a href="https://venmo.com/u/${encodeURIComponent(payTo.venmo)}" target="_blank" rel="noopener">@${payTo.venmo}</a>. Tap Pay on Venmo next to your name to fill in your amount.</p>`
+        : "";
       const owing = s.unpaid.length
         ? `<h2 class="settle-heading">Still owed &middot; $${s.outstanding}</h2>
-           <ul class="settle-list">${s.unpaid.map(r => `<li>${r.name} <span class="settle-amt owes">$${r.owes}</span></li>`).join("")}</ul>`
+           ${payHow}
+           <ul class="settle-list">${s.unpaid.map(owedRow).join("")}</ul>`
         : `<p class="settle-done">Everyone's paid up. &#10003;</p>`;
       wrap.innerHTML = `
         <div class="settle-panel">
