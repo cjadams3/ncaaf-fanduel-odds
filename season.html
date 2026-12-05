@@ -202,15 +202,29 @@
     });
   }
 
+  // Pool seasons that have finished. A finished sport's pages switch to a
+  // "season is over" view - no odds board or pick form - and its picks and
+  // standings pages stop at the final week instead of rolling on into games
+  // the pool isn't playing (e.g. conference championships after the
+  // regular season). The pool API refuses picks for these too. To open a
+  // new season, remove the sport's entry here and in ncaaf-pool-api.
+  const SEASON_OVER = {
+    ncaaf: { year: 2026, finalWeek: "2026-wk13" }
+  };
+
   // ?sport= in the URL wins and is remembered for next time; absent that,
-  // fall back to whatever was last remembered; absent that, NCAAF.
+  // fall back to whatever was last remembered; absent that, NFL. A
+  // remembered sport whose season is over falls back to NFL too, so old
+  // bookmarks land on the pool that's still running.
   const sportParam = new URLSearchParams(location.search).get("sport");
-  let sport = sportParam || "ncaaf";
+  let sport = sportParam || "nfl";
   try {
     if (sportParam) localStorage.setItem("sport", sportParam);
-    else sport = localStorage.getItem("sport") || "ncaaf";
+    else sport = localStorage.getItem("sport") || "nfl";
   } catch {}
+  if (!sportParam && SEASON_OVER[sport]) sport = "nfl";
   const LEAGUE_LABEL = sport === "nfl" ? "NFL" : "NCAAF";
+  const seasonOver = SEASON_OVER[sport] || null;
   document.title = `${LEAGUE_LABEL} Season Standings`;
   document.getElementById("pageTitle").textContent = `${LEAGUE_LABEL} Season Standings`;
 
@@ -244,6 +258,10 @@
   // being played) isn't the same as the week being over, and jumping to
   // next week early would wrongly mark the whole roster "not submitted".
   async function currentWeek() {
+    // Once the season's over, the final pool week is the last one shown -
+    // otherwise the whole roster would show up as "not submitted" for a
+    // week the pool isn't playing.
+    if (seasonOver) return seasonOver.finalWeek;
     try {
       const [oddsRes, scores] = await Promise.all([
         fetch(DATA_URL, { cache: "no-store" }),
@@ -342,7 +360,10 @@
       const membersData = membersRes.ok ? await membersRes.json() : { members: [] };
       const nameById = new Map(membersData.members.map(m => [m.member_id, m.name]));
 
-      const picks = (data.picks || []).map(p => ({ ...p, display_name: nameById.get(p.member_id) || p.member_id }));
+      const picks = (data.picks || [])
+        // Week keys ("2026-wk13") sort correctly as strings.
+        .filter(p => !seasonOver || p.week <= seasonOver.finalWeek)
+        .map(p => ({ ...p, display_name: nameById.get(p.member_id) || p.member_id }));
 
       statusEl.textContent = "";
 
@@ -364,7 +385,7 @@
 
       const leaderboard = buildLeaderboard(picks, nameById);
       leaderboardWrap.innerHTML = `
-        <h2>Standings</h2>
+        <h2>${seasonOver ? "Final Standings" : "Standings"}</h2>
         <div class="table-scroll">
           <table>
             <thead>

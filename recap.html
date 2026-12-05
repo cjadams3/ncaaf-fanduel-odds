@@ -177,15 +177,29 @@
     });
   }
 
+  // Pool seasons that have finished. A finished sport's pages switch to a
+  // "season is over" view - no odds board or pick form - and its picks and
+  // standings pages stop at the final week instead of rolling on into games
+  // the pool isn't playing (e.g. conference championships after the
+  // regular season). The pool API refuses picks for these too. To open a
+  // new season, remove the sport's entry here and in ncaaf-pool-api.
+  const SEASON_OVER = {
+    ncaaf: { year: 2026, finalWeek: "2026-wk13" }
+  };
+
   // ?sport= in the URL wins and is remembered for next time; absent that,
-  // fall back to whatever was last remembered; absent that, NCAAF.
+  // fall back to whatever was last remembered; absent that, NFL. A
+  // remembered sport whose season is over falls back to NFL too, so old
+  // bookmarks land on the pool that's still running.
   const sportParam = new URLSearchParams(location.search).get("sport");
-  let sport = sportParam || "ncaaf";
+  let sport = sportParam || "nfl";
   try {
     if (sportParam) localStorage.setItem("sport", sportParam);
-    else sport = localStorage.getItem("sport") || "ncaaf";
+    else sport = localStorage.getItem("sport") || "nfl";
   } catch {}
+  if (!sportParam && SEASON_OVER[sport]) sport = "nfl";
   const LEAGUE_LABEL = sport === "nfl" ? "NFL" : "NCAAF";
+  const seasonOver = SEASON_OVER[sport] || null;
   document.title = `${LEAGUE_LABEL} Weekly Recap`;
   document.getElementById("pageTitle").textContent = `${LEAGUE_LABEL} Weekly Recap`;
 
