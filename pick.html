@@ -96,6 +96,8 @@
   .existing-pick.visible { display: block; }
   .existing-pick.info { background: color-mix(in srgb, var(--card) 85%, var(--accent)); color: var(--text); }
   .existing-pick.locked { background: var(--err-bg); color: var(--err-text); }
+  .team-use-note { display: none; margin-top: 12px; padding: 10px 12px; border-radius: 8px; font-size: 0.85rem; background: color-mix(in srgb, var(--card) 80%, #e0a400); }
+  .team-use-note.visible { display: block; }
   .nav-toggle {
     display: none;
     width: 34px;
@@ -210,6 +212,8 @@
       <div class="row"><span class="label">Kickoff</span><span id="giKickoff"></span></div>
       <div class="row"><span class="label">Current spread</span><span id="giSpread"></span></div>
     </div>
+
+    <div class="team-use-note" id="teamUseNote"></div>
 
     <button id="submitBtn" disabled>Submit Pick</button>
     <div class="status" id="statusBox"></div>
@@ -395,12 +399,27 @@
     }
   }
 
-  function teamUseCount(memberId, teamId) {
-    return seasonPicks.filter(p => p.member_id === memberId && p.team_id === teamId && p.week !== currentWeek).length;
+  // This member's earlier picks of this team this season, oldest first.
+  function priorTeamPicks(memberId, teamId) {
+    return seasonPicks
+      .filter(p => p.member_id === memberId && p.team_id === teamId && p.week !== currentWeek)
+      .sort((a, b) => a.week.localeCompare(b.week));
   }
 
-  // Rebuilds the team <select> for the currently chosen member, disabling
-  // any team they've already picked MAX_PICKS_PER_TEAM times this season.
+  function teamUseCount(memberId, teamId) {
+    return priorTeamPicks(memberId, teamId).length;
+  }
+
+  // "2026-wk05" -> "Week 5"
+  function weekLabel(weekKey) {
+    const m = /^\d{4}-wk(\d{2})$/.exec(weekKey || "");
+    return m ? `Week ${Number(m[1])}` : weekKey;
+  }
+
+  // Rebuilds the team <select> for the currently chosen member. Teams
+  // they've used up (MAX_PICKS_PER_TEAM picks) are disabled; teams they've
+  // picked before but can still pick say how many picks are left. Text,
+  // not color - native dropdown options can't be styled reliably on phones.
   function renderTeamOptions() {
     const teamSelect = document.getElementById("teamSelect");
     const memberId = document.getElementById("memberSelect").value;
@@ -409,7 +428,9 @@
     const optionsHtml = teamOptions.map(o => {
       const used = memberId ? teamUseCount(memberId, o.id) : 0;
       const maxedOut = used >= MAX_PICKS_PER_TEAM;
-      const label = maxedOut ? `${o.name} (already picked ${MAX_PICKS_PER_TEAM}x)` : o.name;
+      let label = o.name;
+      if (maxedOut) label = `${o.name} (already picked ${MAX_PICKS_PER_TEAM}x)`;
+      else if (used > 0) label = `${o.name} (picked ${used}x · ${MAX_PICKS_PER_TEAM - used} left)`;
       return `<option value="${o.id}"${maxedOut ? " disabled" : ""}>${label}</option>`;
     }).join("");
 
@@ -461,6 +482,7 @@
     const submitBtn = document.getElementById("submitBtn");
 
     const entry = teamToGame.get(teamId);
+    renderTeamUseNote(teamId, entry);
     if (!entry) {
       gameInfo.classList.remove("visible");
       submitBtn.disabled = true;
@@ -480,6 +502,26 @@
     gameInfo.classList.add("visible");
 
     updateSubmitState();
+  }
+
+  // Under the game details: when the chosen team has been picked before,
+  // say when, and whether this pick would use up the last one.
+  function renderTeamUseNote(teamId, entry) {
+    const note = document.getElementById("teamUseNote");
+    const memberId = document.getElementById("memberSelect").value;
+    const prior = memberId && entry ? priorTeamPicks(memberId, teamId) : [];
+    if (!prior.length) {
+      note.className = "team-use-note";
+      note.textContent = "";
+      return;
+    }
+    const teamName = entry.side === "home" ? entry.game.home_team : entry.game.away_team;
+    const weeks = prior.map(p => weekLabel(p.week)).join(" and ");
+    const left = MAX_PICKS_PER_TEAM - prior.length;
+    note.className = "team-use-note visible";
+    note.textContent = left === 1
+      ? `You picked the ${teamName} in ${weeks}. This would be your last allowed pick of them this season.`
+      : `You picked the ${teamName} in ${weeks}. After this you'd have ${left - 1} pick${left - 1 === 1 ? "" : "s"} of them left this season.`;
   }
 
   function updateSubmitState() {
